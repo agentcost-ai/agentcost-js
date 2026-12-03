@@ -8,6 +8,7 @@
  * the tool.
  */
 import { env, randomHex32, shared } from "./runtime.js";
+import { getLimits } from "./limits.js";
 
 export const MAX_TRACE_ID = 64;
 const TRACE_ID_ENV = "AGENTCOST_TRACE_ID";
@@ -124,9 +125,17 @@ export function step<T>(name: string, fn: () => T): T {
   return runWith({ ...ctx, span }, fn);
 }
 
-/** A tool call. Inside a workflow it is a step; outside, calls carry tool_name only. */
+/**
+ * A tool call. Inside a workflow it is a step; outside, calls carry tool_name only.
+ *
+ * Applies the project's limits first: a tool the agent may not use, a write
+ * tool under read-only, or one over the run's tool-call limit throws
+ * LimitReached here, before `fn` runs, when the agent's guardrail blocks.
+ */
 export function tool<T>(name: string, fn: () => T): T {
   const ctx = current();
+  const tracker = shared().tracker as { opts?: { defaultAgentName?: string } } | undefined;
+  getLimits()?.checkTool(ctx.agent ?? tracker?.opts?.defaultAgentName ?? "default", name, ctx.trace?.traceId);
   const parent = ctx.span;
   const span: Span = {
     spanId: newId(),

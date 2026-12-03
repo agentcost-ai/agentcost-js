@@ -18,6 +18,8 @@
  * would record each call twice.
  */
 import { Call, count, gatewayHostOf, hasNumber, USAGE_ESTIMATED, type Usage } from "../recorder.js";
+import { LimitReached, gateCall } from "../limits.js";
+import { callAgent } from "../stainless.js";
 
 function firstPartyHost(h: string): boolean {
   return h === "api.openai.com" || h === "api.anthropic.com" || h === "googleapis.com" || h.endsWith(".googleapis.com");
@@ -77,14 +79,27 @@ export function agentcostCallbacks(): AgentCostCallbacks {
   const runs = new Map<string, Call>();
 
   const start = (serialized: any, input: any, runId: string, extraParams: any, metadata: any) => {
+    // The project's limits, before the model is called. LangChain awaits this
+    // handler and, with raiseError set, lets LimitReached stop the call. It
+    // cannot switch a LangChain model, so a switch is reported as a warning.
+    const ip = extraParams?.invocation_params ?? {};
+    const model = modelName(serialized, extraParams, metadata);
+    let decision: unknown;
+    if (typeof model === "string" && model) {
+      try {
+        ({ decision } = gateCall(callAgent(), { ...ip, model, messages: Array.isArray(input) ? input.flat() : undefined }, "model", false));
+      } catch (err) {
+        if (err instanceof LimitReached) throw err;
+      }
+    }
     try {
-      const ip = extraParams?.invocation_params ?? {};
       const call = new Call({
-        model: modelName(serialized, extraParams, metadata),
+        model,
         streaming: !!(ip.stream ?? ip.streaming),
         gatewayHost: gatewayHostOf(baseUrlOf(serialized), firstPartyHost),
         params: { ...ip, messages: Array.isArray(input) ? input.flat() : undefined },
       });
+      if (decision) call.meta("limit_decision", decision);
       runs.set(runId, call);
     } catch {
       /* tracking must never break the caller */
@@ -94,7 +109,8 @@ export function agentcostCallbacks(): AgentCostCallbacks {
   return {
     name: "agentcost",
     awaitHandlers: true,
-    raiseError: false,
+    // Only LimitReached is ever thrown from here: everything else is caught.
+    raiseError: true,
     handleChatModelStart(serialized, messages, runId, _parent, extraParams, _tags, metadata) {
       start(serialized, messages, runId, extraParams, metadata);
     },

@@ -3,6 +3,30 @@
 All notable changes to the AgentCost TypeScript / JavaScript SDK.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-11-30
+
+### Added
+- **Runtime limits.** The project's guardrails and budget are applied before
+  each call from a policy held in memory and refreshed every minute. Each
+  guardrail's mode decides what a breaking call does: `observe`, `warn`,
+  `block` (rejects with `LimitReached` before anything is sent) or `downgrade`
+  (sent to the guardrail's fallback model). Applies to OpenAI, Anthropic and
+  Google Gen AI clients. The Vercel AI SDK middleware can stop a call but not
+  switch it (a switch becomes a warning). LangChain.js calls through
+  `agentcostCallbacks()` can be stopped the same way; LangChain logs the
+  refusal once before rethrowing it.
+- Checked before each call: a paused agent (always refused), the allowed
+  models, the budget hard cap (refused, or switched to the budget's fallback
+  model) and the cost per run. Both money checks use prices the policy carries
+  for the project's models: the run's recorded calls and this process's spend,
+  plus an estimate for the next call. `tool()` checks allowed tools, read-only
+  and tool calls per run before the tool runs.
+- The policy is fetched with `If-None-Match`; an unchanged policy costs a 304.
+- Decisions travel in the event as `metadata.limit_decision`; tool names a
+  request offers the model are reported once per new set, names only.
+- `init({ limits: false })` turns it off; it is off in `localMode`. Existing
+  guardrails start in `observe`.
+
 ## [0.1.2] - 2026-11-20
 
 ### Changed

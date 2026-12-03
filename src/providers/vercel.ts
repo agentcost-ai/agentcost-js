@@ -13,6 +13,8 @@
  * one request per step, and each is recorded.
  */
 import { Call, count, gatewayHostOf, hasNumber, observeIterator, type Usage } from "../recorder.js";
+import { gateCall } from "../limits.js";
+import { callAgent } from "../stainless.js";
 
 function firstPartyHost(h: string): boolean {
   return h === "api.openai.com" || h === "api.anthropic.com" || h === "googleapis.com" || h.endsWith(".googleapis.com");
@@ -111,8 +113,10 @@ export function agentcostMiddleware(): any {
     specificationVersion: "v3",
     async wrapGenerate({ doGenerate, params, model }: any) {
       let call: Call | undefined;
+      const gated = gateCall(callAgent(), { model: model?.modelId, tools: params?.tools }, "model", false);
       try {
         call = callFor(model, params, false);
+        if (gated.decision) call.meta("limit_decision", gated.decision);
       } catch {
         /* untracked */
       }
@@ -135,8 +139,10 @@ export function agentcostMiddleware(): any {
     },
     async wrapStream({ doStream, params, model }: any) {
       let call: Call | undefined;
+      const gated = gateCall(callAgent(), { model: model?.modelId, tools: params?.tools }, "model", false);
       try {
         call = callFor(model, params, true);
+        if (gated.decision) call.meta("limit_decision", gated.decision);
       } catch {
         /* untracked */
       }

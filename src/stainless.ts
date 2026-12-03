@@ -7,6 +7,9 @@
  * consuming the returned object are wrapped on that one instance.
  */
 import { Call, observeIterator } from "./recorder.js";
+import { snapshot } from "./context.js";
+import { gateCall, LimitReached } from "./limits.js";
+import { shared } from "./runtime.js";
 
 type AnyFn = (...args: any[]) => any;
 const WRAPPED_STREAM = Symbol.for("agentcost.stream");
@@ -54,12 +57,26 @@ function observe(result: any, call: Call, hooks: Hooks): any {
   return result;
 }
 
+/** The agent a call made now is attributed to. */
+export function callAgent(): string {
+  const tracker = shared().tracker as { opts?: { defaultAgentName?: string } } | undefined;
+  return snapshot().agent ?? tracker?.opts?.defaultAgentName ?? "default";
+}
+
 export function wrapMethod(resource: any, method: string, hooks: Hooks): void {
   const original: AnyFn | undefined = resource?.[method];
   if (typeof original !== "function" || (original as any)[PATCHED]) return;
   const bound = original.bind(resource);
 
   const tracked = function agentcostTracked(params: any, ...rest: any[]) {
+    // The project's limits, before anything is sent: may switch the model,
+    // or refuse the call outright.
+    let decision: unknown;
+    try {
+      ({ params, decision } = gateCall(callAgent(), params));
+    } catch (err) {
+      if (err instanceof LimitReached) return Promise.reject(err);
+    }
     let call: Call;
     let send: any;
     let fallbackAllowed: boolean;
@@ -68,6 +85,7 @@ export function wrapMethod(resource: any, method: string, hooks: Hooks): void {
     } catch {
       return bound(params, ...rest);
     }
+    if (decision) call.meta("limit_decision", decision);
 
     const promise: any = bound(send, ...rest);
     const refused = (err: unknown) => fallbackAllowed && !!hooks.refusedInjection?.(err);

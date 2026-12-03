@@ -12,7 +12,8 @@
  * `metadata.afc_turns` so the shortfall is visible.
  */
 import { Call, count, gatewayHostOf, hasNumber, observeIterator, type Usage } from "../recorder.js";
-import { PATCHED } from "../stainless.js";
+import { gateCall } from "../limits.js";
+import { callAgent, PATCHED } from "../stainless.js";
 
 export function readGeminiUsage(u: any): Usage | undefined {
   if (!u || typeof u !== "object") return undefined;
@@ -64,8 +65,11 @@ export function instrumentGoogleGenAI<T>(client: T): T {
     const bound = gen.bind(models);
     models.generateContent = async (params: any, ...rest: any[]) => {
       let call: Call | undefined;
+      const gated = gateCall(callAgent(), params);
+      params = gated.params;
       try {
         call = new Call({ model: params?.model, gatewayHost: gateway(), params });
+        if (gated.decision) call.meta("limit_decision", gated.decision);
       } catch {
         /* untracked */
       }
@@ -95,8 +99,11 @@ export function instrumentGoogleGenAI<T>(client: T): T {
     const bound = stream.bind(models);
     models.generateContentStream = async (params: any, ...rest: any[]) => {
       let call: Call | undefined;
+      const gated = gateCall(callAgent(), params);
+      params = gated.params;
       try {
         call = new Call({ model: params?.model, streaming: true, gatewayHost: gateway(), params });
+        if (gated.decision) call.meta("limit_decision", gated.decision);
       } catch {
         /* untracked */
       }

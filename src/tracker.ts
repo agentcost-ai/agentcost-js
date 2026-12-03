@@ -7,6 +7,7 @@
  * and report it as a duplicate instead of billing it twice.
  */
 import { setOutcomeSink, type OutcomeRecord } from "./context.js";
+import { LimitsEngine, getLimits, setLimits } from "./limits.js";
 import { env, onProcessExit, randomHex32, shared } from "./runtime.js";
 import { SDK_VERSION } from "./version.js";
 
@@ -37,6 +38,13 @@ export interface InitOptions {
   fetch?: typeof fetch;
   /** Called with a short, content-free description when delivery fails. */
   onError?: (message: string) => void;
+  /**
+   * Apply the project's guardrails and budget before each call (default true).
+   * Rules start in observe mode, which only records what a rule would do; a
+   * rule blocks or switches model only once it is set to in the dashboard.
+   * Off in localMode.
+   */
+  limits?: boolean;
   debug?: boolean;
 }
 
@@ -103,6 +111,19 @@ export class Tracker {
     (this.timer as any)?.unref?.();
     this.detachExit = onProcessExit(() => void this.flush());
     setOutcomeSink((r) => this.recordOutcome(r));
+    if (this.opts.enabled && !this.opts.localMode && this.opts.apiKey && this.opts.projectId && options.limits !== false) {
+      const engine = new LimitsEngine({
+        apiKey: this.opts.apiKey,
+        baseUrl: this.opts.baseUrl,
+        fetch: this.fetchImpl,
+        emit: (e) => this.record(e),
+        warn: (m) => this.warnOnce(m, m),
+      });
+      setLimits(engine);
+      engine.start();
+    } else {
+      setLimits(undefined);
+    }
   }
 
   /** Stamp the idempotency key and queue. Never throws into the caller. */
@@ -111,6 +132,7 @@ export class Tracker {
       if (!this.opts.enabled) return;
       const e = event as AgentCostEvent;
       if (typeof e.event_id !== "string" || !e.event_id) e.event_id = randomHex32();
+      getLimits()?.onEvent(e as Record<string, any>);
       if (this.opts.localMode) {
         this.local.push(e);
         return;
@@ -143,6 +165,7 @@ export class Tracker {
 
   async shutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    setLimits(undefined);
     this.detachExit();
     if (shared().outcomeSink) setOutcomeSink(undefined);
     await this.flush();
