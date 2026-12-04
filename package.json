@@ -1,6 +1,6 @@
 {
   "name": "@agentcost/sdk",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "AgentCost usage and cost tracking for OpenAI, Anthropic, Google Gen AI, LangChain.js and the Vercel AI SDK",
   "license": "MIT",
   "type": "commonjs",

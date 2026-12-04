@@ -3,6 +3,12 @@
 All notable changes to the AgentCost TypeScript / JavaScript SDK.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.1] - 2026-12-04
+
+### Changed
+- README and the gateway example use `gpt-5.5`. The examples used `gpt-4o`,
+  which OpenAI retires on January 14, 2027.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added
