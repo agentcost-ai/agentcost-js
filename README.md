@@ -40,7 +40,7 @@ const client = agentcost.instrumentOpenAI(
   new OpenAI(), // or new OpenAI({ baseURL: "https://your-gateway.example/v1", apiKey })
 );
 
-await client.chat.completions.create({ model: "gpt-4o", messages: [{ role: "user", content: "Hi" }] });
+await client.chat.completions.create({ model: "gpt-5.5", messages: [{ role: "user", content: "Hi" }] });
 ```
 
 Events are sent in the background in batches. A long-running process needs
@@ -128,7 +128,7 @@ of requests is recorded in `metadata.afc_turns`.
 
 ```ts
 import { ChatOpenAI } from "@langchain/openai";
-const model = new ChatOpenAI({ model: "gpt-4o", callbacks: [agentcost.agentcostCallbacks()] });
+const model = new ChatOpenAI({ model: "gpt-5.5", callbacks: [agentcost.agentcostCallbacks()] });
 // or per call: await model.invoke(input, { callbacks: [agentcost.agentcostCallbacks()] })
 ```
 
@@ -144,7 +144,7 @@ twice.
 import { wrapLanguageModel, wrapEmbeddingModel, generateText, streamText } from "ai";
 import { openai } from "@ai-sdk/openai";
 
-const model = wrapLanguageModel({ model: openai("gpt-4o"), middleware: agentcost.agentcostMiddleware() });
+const model = wrapLanguageModel({ model: openai("gpt-5.5"), middleware: agentcost.agentcostMiddleware() });
 await generateText({ model, prompt: "Hi" });
 
 const embedder = wrapEmbeddingModel({ model: openai.embedding("text-embedding-3-small"), middleware: agentcost.agentcostEmbeddingMiddleware() });

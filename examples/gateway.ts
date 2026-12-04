@@ -12,7 +12,7 @@ async function main() {
   await agentcost.agent("example-agent", () =>
     agentcost.workflow("example-job", async (traceId) => {
       const stream = await client.chat.completions.create({
-        model: process.env.MODEL ?? "gpt-4o",
+        model: process.env.MODEL ?? "gpt-5.5",
         messages: [{ role: "user", content: "Say hello." }],
         stream: true,
       });
