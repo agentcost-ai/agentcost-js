@@ -98,6 +98,37 @@ describe("runtime limits", () => {
     );
   });
 
+  for (const mode of ["observe", "warn", "downgrade"]) {
+    test(`${mode} cannot override an exhausted project budget`, async () => {
+      const { warnings } = install({
+        guardrails: [rail({ mode, allowed_models: [CHEAP], fallback_model: CHEAP })],
+        budget: { mode: "hard_cap", exhausted: true },
+      });
+      const ep = new Endpoint();
+      await assert.rejects(
+        ac.instrumentOpenAI(ep.client()).chat.completions.create({ model: MODEL, messages: MSG }),
+        (err: any) => err instanceof ac.LimitReached && err.rule === "budget",
+      );
+      assert.equal(ep.requests.length, 0);
+      assert.deepEqual(warnings, []);
+      assert.deepEqual(events().map(e => e.metadata.limit_decision.action), ["blocked"]);
+    });
+  }
+
+  test("budget fallback obeys the agent's model and run limits", async () => {
+    const budget = { mode: "hard_cap", exhausted: true, fallback_model: CHEAP };
+    const ep = new Endpoint();
+    const call = () => ac.instrumentOpenAI(ep.client()).chat.completions.create({ model: MODEL, messages: MSG });
+    install({ budget, guardrails: [rail({ mode: "block", allowed_models: [MODEL] })] });
+    await assert.rejects(call(), (err: any) => err.rule === "budget");
+    install({ budget, prices: { [CHEAP]: { input: 1, output: 1 } },
+      guardrails: [rail({ mode: "block", max_cost_per_run_usd: 0.01 })] });
+    await ac.workflow("job", async () => {
+      await assert.rejects(call(), (err: any) => err.rule === "run_cost");
+    });
+    assert.equal(ep.requests.length, 0);
+  });
+
   test("tool(): refused before the tool runs; allowed tools run", () => {
     install({ guardrails: [rail({ allowed_tools: ["web_search"], mode: "block" })] });
     let ran = 0;

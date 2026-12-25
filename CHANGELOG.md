@@ -3,6 +3,16 @@
 All notable changes to the AgentCost TypeScript / JavaScript SDK.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.2] - 2026-12-26
+
+### Fixed
+- A project's hard budget cap now always applies. A guardrail set to observe,
+  warn or switch models could let a call through after the monthly budget was
+  spent. Once the cap is reached, only the budget's fallback model can let
+  calls continue.
+- The cost-per-run check uses the fallback model's price when a call is
+  switched to it.
+
 ## [0.2.1] - 2026-12-04
 
 ### Changed

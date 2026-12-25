@@ -164,33 +164,42 @@ export class LimitsEngine {
 
     const rail = this.rail(policy, agent);
     const allowed = rail?.allowed_models;
-    if (rail && Array.isArray(allowed) && !allowed.includes(model)) {
-      return this.act(rail, "model", `${model} is not among the models '${agent}' may use`, agent, model, canDowngrade, policy, params);
-    }
+    const outside = Array.isArray(allowed) && !allowed.includes(model);
     const estimate = this.estimate(policy, model, params);
+    if (outside && rail?.mode === "block") {
+      this.block("model", `${model} is not among the models '${agent}' may use`, agent, model, undefined, estimate);
+    }
+    // A warning, observation or model switch cannot override the project cap.
     const budget = policy.budget ?? {};
     const spent =
       typeof budget.budget_usd === "number" &&
       (budget.spend_mtd_usd ?? 0) + this.spendSinceFetch >= budget.budget_usd;
-    if (budget.mode === "hard_cap" && (budget.exhausted || spent)) {
-      const detail = "the project's monthly budget is spent";
-      const fallback = budget.fallback_model;
-      if (fallback && fallback !== model && canDowngrade) {
-        return {
-          model: fallback,
-          decision: { rule: "budget", action: "downgraded", detail: `${detail}; switched to ${fallback}`, model, fallback_model: fallback, cost_avoided_usd: this.saved(policy, model, fallback, params) },
-        };
+    const capped = budget.mode === "hard_cap" && (budget.exhausted || spent);
+    const fallback = capped ? budget.fallback_model : null;
+    const detail = "the project's monthly budget is spent";
+    if (capped) {
+      if (!fallback || fallback === model || !canDowngrade ||
+          ((rail?.mode === "block" || rail?.mode === "downgrade") && allowed && !allowed.includes(fallback))) {
+        this.block("budget", detail, agent, model, undefined, estimate);
       }
-      this.block("budget", detail, agent, model, undefined, estimate);
+    } else if (rail && outside) {
+      return this.act(rail, "model", `${model} is not among the models '${agent}' may use`, agent, model, canDowngrade, policy, params);
     }
 
     const trace = currentTraceId();
-    if (rail?.max_cost_per_run_usd && trace && estimate !== undefined) {
+    const projected = fallback ? this.estimate(policy, fallback, params) : estimate;
+    if (rail?.max_cost_per_run_usd && trace && projected !== undefined && (!fallback || rail.mode === "block")) {
       const soFar = this.runCost.get(trace) ?? 0;
-      if (soFar + estimate > rail.max_cost_per_run_usd) {
-        const detail = `this run has cost $${soFar.toFixed(4)}, and this call (about $${estimate.toFixed(4)}) would take it over $${rail.max_cost_per_run_usd}`;
+      if (soFar + projected > rail.max_cost_per_run_usd) {
+        const detail = `this run has cost $${soFar.toFixed(4)}, and this call (about $${projected.toFixed(4)}) would take it over $${rail.max_cost_per_run_usd}`;
         return this.act(rail, "run_cost", detail, agent, model, canDowngrade, policy, params);
       }
+    }
+    if (fallback) {
+      return {
+        model: fallback,
+        decision: { rule: "budget", action: "downgraded", detail: `${detail}; switched to ${fallback}`, model, fallback_model: fallback, cost_avoided_usd: this.saved(policy, model, fallback, params) },
+      };
     }
     return { model };
   }
